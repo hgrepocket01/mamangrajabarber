@@ -1,0 +1,103 @@
+// MamangRaja Barber - Google Apps Script Database
+// DEPLOY: script.google.com -> New Project -> Paste -> Ctrl+S
+// -> Deploy -> New Deployment -> Web App
+// -> Execute as: Me -> Who has access: Anyone
+// -> Deploy -> Authorize -> Allow -> Copy URL
+
+function doGet(e) { return respond(run(e.parameter.action, e.parameter)); }
+function doPost(e) {
+  var d = {};
+  try { d = JSON.parse(e.postData.contents); } catch(x) { d = e.parameter; }
+  return respond(run(d.action, d));
+}
+function respond(r) {
+  var o = ContentService.createTextOutput(JSON.stringify(r));
+  o.setMimeType(ContentService.MimeType.JSON);
+  return o;
+}
+function run(action, data) {
+  try {
+    if (!action) return err('No action');
+    if (action === 'ping') return ok('MamangRaja Barber - Connected!');
+    if (action === 'saveTransaction') return save('Transactions', data,
+      ['id','date','time','custName','custPhone','barber','operator','items','sub','disc','total','feeBarber','bersih','pay']);
+    if (action === 'getTransactions') return get('Transactions');
+    if (action === 'saveCustomer') return save('Customers', data,
+      ['id','name','phone','visits','spend','last','favBarber','favSvc','notes']);
+    if (action === 'getCustomers') return get('Customers');
+    if (action === 'saveQueue') return save('Queue', data, ['id','number','custName','service','barber','time','status']);
+    if (action === 'updateQueue') return update('Queue', data);
+    if (action === 'getQueue') return get('Queue');
+    if (action === 'saveBarber') return save('Barbers', data, ['id','name','spec','status']);
+    if (action === 'getBarbers') return get('Barbers');
+    if (action === 'saveStock') return save('Stock', data, ['date','prod','type','qty','sisa']);
+    if (action === 'getStock') return get('Stock');
+    return err('Unknown: ' + action);
+  } catch(e) { return err(e.toString()); }
+}
+function sheet(name, headers) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var s = ss.getSheetByName(name);
+  if (!s) {
+    s = ss.insertSheet(name);
+    s.appendRow(headers);
+    s.setFrozenRows(1);
+    s.getRange(1,1,1,headers.length).setBackground('#1a1a2e').setFontColor('#d4a843').setFontWeight('bold');
+  }
+  return s;
+}
+function save(name, data, headers) {
+  var s = sheet(name, headers);
+  if (data.id) {
+    var v = s.getDataRange().getValues();
+    var ic = v[0].indexOf('id');
+    if (ic >= 0) {
+      for (var i = 1; i < v.length; i++) {
+        if (String(v[i][ic]) === String(data.id)) return ok('Exists');
+      }
+    }
+  }
+  var row = headers.map(function(h) {
+    var val = data[h];
+    if (val === undefined || val === null) return '';
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  });
+  s.appendRow(row);
+  return ok('Saved');
+}
+function get(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var s = ss.getSheetByName(name);
+  if (!s) return { status: 'ok', data: [] };
+  var v = s.getDataRange().getValues();
+  if (v.length < 2) return { status: 'ok', data: [] };
+  var h = v[0];
+  var rows = v.slice(1).map(function(row) {
+    var obj = {};
+    h.forEach(function(k, i) { obj[k] = row[i]; });
+    return obj;
+  });
+  return { status: 'ok', data: rows };
+}
+function update(name, data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var s = ss.getSheetByName(name);
+  if (!s) return err('Sheet not found');
+  var v = s.getDataRange().getValues();
+  var h = v[0];
+  var ic = h.indexOf('id');
+  if (ic < 0) return err('No id col');
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][ic]) === String(data.id)) {
+      h.forEach(function(k, j) {
+        if (data[k] !== undefined) s.getRange(i+1, j+1).setValue(data[k]);
+      });
+      return ok('Updated');
+    }
+  }
+  return err('Not found');
+}
+function ok(msg) { return { status: 'ok', message: msg }; }
+function err(msg) { return { status: 'error', message: msg }; }
+function test() { Logger.log(JSON.stringify(run('ping', {}))); }
